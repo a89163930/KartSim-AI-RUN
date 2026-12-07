@@ -113,7 +113,10 @@ def watch(server: str, room: str, wait: float) -> None:
                 secs = row["raceMs"] / 1000
                 say(f"{flag} P{row['rank']:<2} slot{row['slot']} {row['outcome']:<8} {secs:.3f}s")
             stats = entry.get("statistics") or {}
-            say(f"\n碰撞响应 {stats.get('contacts')} 次 · 尾流爆发 {stats.get('slipstreamEvents')} 次 "
+            bursts = stats.get("slipstreamEvents")
+            if bursts is None:
+                bursts = sum(stats.get("slipstreamCounts") or [])
+            say(f"\n碰撞响应 {stats.get('contacts')} 次 · 尾流爆发 {bursts} 次 "
                 f"· 服务端模拟 {entry.get('simSeconds')}s")
             say(f"观战页：{server.rstrip('/')}/?room={room}")
             return

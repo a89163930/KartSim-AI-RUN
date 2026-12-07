@@ -164,7 +164,7 @@ function renderRoom(){
     <span class="dot" style="background:${C[i%C.length]}"></span></div>`).join('')||
     '<i style="color:#7d879e;font-size:13px">空房，等选手进。</i>';
   const cd=$('#cdb');cd.style.display=r.countdown?'':'none';
-  cd.firstElementChild.style.width=r.countdown?(100-r.countdown/r.capacity*0)+'%':'';
+  cd.firstElementChild.style.width=r.countdown?Math.max(0,Math.min(100,(10-r.countdown)/10*100))+'%':'';
   $('#startBtn').disabled=r.status!=='lobby';
   if(r.status==='finished'&&!S.frames)watchRace(1);
 }
@@ -211,7 +211,7 @@ function renderFinal(){
   $('#final').innerHTML=`<table>${r.standings.map(s=>`<tr><td>${s.rank===1?'🏆':s.rank}</td>
     <td>起跑位 ${s.slot+1}</td><td>${(s.raceMs/1000).toFixed(3)}s</td><td>${s.outcome}</td></tr>`).join('')}</table>
     <div class="grid"><div class="kv"><i>车车碰撞响应</i>${st.contacts??'—'}</div>
-    <div class="kv"><i>尾流爆发</i>${st.slipstreamEvents??'—'}</div>
+    <div class="kv"><i>尾流爆发</i>${st.slipstreamEvents??((st.slipstreamCounts||[]).reduce((a,b)=>a+b,0))}</div>
     <div class="kv"><i>服务端模拟</i>${r.simSeconds??'—'}s</div></div>`;
 }
 function tick(){cancelAnimationFrame(S.anim);let last=performance.now(),acc=0;

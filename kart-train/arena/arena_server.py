@@ -495,10 +495,14 @@ class Handler(BaseHTTPRequestHandler):
             saved = ROOMS / rid / f"{team['name']}.driver.json"
             saved.parent.mkdir(parents=True, exist_ok=True)
             saved.write_bytes(blob)
-            meta = validate_driver(saved)
-            if meta["kart"] != entry["kart"]:
-                raise bad("KART_MISMATCH", f"你的模型是 {KARTS.get(meta['kart'])}，"
-                                           f"这房用 {KARTS[entry['kart']]}")
+            try:
+                meta = validate_driver(saved)
+                if meta["kart"] != entry["kart"]:
+                    raise bad("KART_MISMATCH", f"你的模型是 {KARTS.get(meta['kart'])}，"
+                                               f"这房用 {KARTS[entry['kart']]}")
+            except ApiError:
+                saved.unlink(missing_ok=True)     # 不收不合格的司机文件，别占着座位
+                raise
             sha = meta["sha256"]
             trained = meta.get("seconds")
         else:
