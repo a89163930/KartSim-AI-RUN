@@ -37,8 +37,10 @@ WEB = HERE / "web"
 LOCKED_TRACK = "village_R01"
 LOCKED_TRACK_NAME = "城镇 高速公路"
 LOCKED_LAPS = 2
-KARTS = {0: "练习用卡丁车 V1", 1587: "疾影 迅"}
-BASELINE = {0: DRIVERS / "village_R01.json", 1587: DRIVERS / "village_R01-k1587.json"}
+LOCKED_KART = 1587                              # 疾影迅，国服标准速度、无改无宠裸车
+LOCKED_KART_NAME = "疾影 迅"
+KARTS = {LOCKED_KART: LOCKED_KART_NAME}         # 本届只允许这一辆
+BASELINE = DRIVERS / "village_R01-k1587.json"   # 补位用的官方基准车
 CAPACITIES = (2, 4, 6, 8)
 MAX_DRIVER = 16 * 1024 * 1024
 AUTOSTART_DELAY = 10.0                    # 凑够人后倒计时秒数
@@ -97,8 +99,9 @@ def validate_driver(path: Path) -> dict:
                                  f"这份模型是 {model.get('track')}")
     if int(model.get("laps", -1)) != LOCKED_LAPS:
         raise bad("WRONG_LAPS", f"圈数必须是 {LOCKED_LAPS}，这份是 {model.get('laps')}")
-    if int(model.get("kart", -1)) not in KARTS:
-        raise bad("WRONG_KART", f"车型只能是 {list(KARTS)}，这份是 {model.get('kart')}")
+    if int(model.get("kart", -1)) != LOCKED_KART:
+        raise bad("WRONG_KART", f"本届锁死车型 {LOCKED_KART_NAME}（{LOCKED_KART}），"
+                                f"这份模型用的是 {model.get('kart')}")
     if int(model.get("tickMs", -1)) != 16 or int(model.get("obsDim", -1)) != 82:
         raise bad("OBSOLETE_MODEL", "司机必须是 tickMs=16、obsDim=82 的当代模型")
     if not str(model.get("name", "")).strip():
@@ -143,8 +146,7 @@ def build_lineup(room: str) -> Path:
     with state_lock:
         entry = json.loads(json.dumps(STATE["rooms"][room]))
     participants = [{"id": s["team"], "name": s["display"], "driver": s["driver"]} for s in entry["seats"]]
-    kart = entry["seats"][0]["kart"] if entry["seats"] else 0
-    baseline = str(BASELINE[kart].resolve())
+    baseline = str(BASELINE.resolve())
     slot = len(participants)
     while slot < entry["capacity"]:
         participants.append({"id": f"baseline-{slot + 1}", "name": f"官方基准 {slot + 1}",
@@ -322,7 +324,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "racing": len(queue), "time": now()})
         if route == "/api/config":
             return self.send_json({"track": LOCKED_TRACK, "trackName": LOCKED_TRACK_NAME,
-                                   "laps": LOCKED_LAPS, "kartChoices": KARTS,
+                                   "laps": LOCKED_LAPS, "kart": LOCKED_KART, "kartName": LOCKED_KART_NAME,
+                                   "kartChoices": KARTS, "kartLocked": True,
                                    "capacities": list(CAPACITIES), "baseline": True})
         if route == "/api/rooms":
             with state_lock:
@@ -394,7 +397,10 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/rooms":
             name = str(payload.get("name") or "").strip()
             capacity = int(payload.get("capacity", 8))
-            kart = int(payload.get("kart", 0))
+            requested = payload.get("kart")
+            if requested is not None and int(requested) != LOCKED_KART:
+                raise bad("KART_LOCKED", f"本届统一用车 {LOCKED_KART_NAME}（{LOCKED_KART}），不能自选车型")
+            kart = LOCKED_KART
             if capacity not in CAPACITIES:
                 raise bad("BAD_CAPACITY", f"人数只能 {CAPACITIES}")
             if kart not in KARTS:

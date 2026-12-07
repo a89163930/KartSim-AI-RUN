@@ -130,7 +130,6 @@ def main() -> None:
     ap.add_argument("--server", default=os.environ.get("KART_ARENA", "http://127.0.0.1:8899"))
     ap.add_argument("--team", required=True, help="队伍名（也是房间里的显示名）")
     ap.add_argument("--driver", help="本地训练导出的司机 JSON")
-    ap.add_argument("--kart", type=int, choices=[0, 1587], default=0)
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--create", action="store_true", help="新建房间当房主")
     group.add_argument("--join", metavar="房间号", help="加入指定房间")
@@ -172,7 +171,7 @@ def main() -> None:
 
     if args.create:
         room, status = api(args.server, "/api/rooms", token,
-                           {"capacity": args.capacity, "kart": args.kart, "driver": driver})
+                           {"capacity": args.capacity, "driver": driver})
         if status != 200:
             die(room)
         rid = room["id"]
@@ -180,7 +179,7 @@ def main() -> None:
         say(f"  让别人用 --join {rid} 进来；观战页 {args.server.rstrip('/')}/?room={rid}")
     else:
         room, status = api(args.server, f"/api/rooms/{args.join}/join", token,
-                           {"kart": args.kart, "driver": driver})
+                           {"driver": driver})
         if status != 200:
             die(room)
         rid = args.join

@@ -57,7 +57,7 @@ nav button.on{color:#fff;background:#161d2b}
       <label>房名</label><input id="rname" placeholder="例如：周五夜车队">
       <div class="row" style="margin-top:10px">
         <select id="rcap" style="flex:1"></select>
-        <select id="rkart" style="flex:1"></select>
+        <span id="rkart" style="flex:1;text-align:center;font-size:13px;color:#9fb0cc;align-self:center"></span>
       </div>
       <div class="row" style="margin-top:10px">
         <button onclick="createRoom()">建房并进房</button>
@@ -124,7 +124,7 @@ async function boot(){
   S.cfg=await api('/api/config');
   $('#lock').textContent=`锁定赛道 · ${S.cfg.trackName} · ${S.cfg.laps} 圈`;
   $('#rcap').innerHTML=S.cfg.capacities.map(c=>`<option value="${c}">${c} 人房</option>`).join('');
-  $('#rkart').innerHTML=Object.entries(S.cfg.kartChoices).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  $('#rkart').textContent='车：'+S.cfg.kartName+'（本届锁死）';
   $('#who').textContent=S.team?`队伍：${S.team}`:'未登记队伍';
   if(!S.team)team();
   await loadRooms();
@@ -145,8 +145,8 @@ async function loadRooms(){
 async function enter(id){S.rid=id;await openRoom(id);go('room');}
 async function createRoom(){
   if(!S.token)return team();
-  const cap=+$('#rcap').value,kart=+$('#rkart').value,name=$('#rname').value;
-  try{const j=await api('/api/rooms',{method:'POST',body:JSON.stringify({capacity:cap,kart,name})});
+  const cap=+$('#rcap').value,name=$('#rname').value;
+  try{const j=await api('/api/rooms',{method:'POST',body:JSON.stringify({capacity:cap,name})});
     S.rid=j.id;toast('房间已建 '+j.id);await openRoom(j.id);go('room');}catch(e){toast(e.message,0)}}
 function joinByCode(){const c=prompt('房间号（形如 r1a2b3c）');if(c)enter(c.trim());}
 function copyCode(){navigator.clipboard?.writeText(S.rid);toast('已复制 '+S.rid)}
