@@ -32,3 +32,6 @@ client/build/
 
 # docker-start 生成的证书（客户端镜像的 HTTPS）
 /docker-data/
+kart-train/arena/data/
+kart-train/arena/arena.log
+kart-train/arena/__pycache__/
