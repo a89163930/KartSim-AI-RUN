@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>kart-arena · AI 卡丁车对抗赛</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#0b0d12;color:#e8ecf4;font:16px/1.5 system-ui,-apple-system,"PingFang SC",sans-serif;padding-bottom:80px}
+header{position:sticky;top:0;z-index:9;background:#0b0d12ee;backdrop-filter:blur(8px);border-bottom:1px solid #1e2331;padding:12px 14px}
+h1{margin:0;font-size:17px;letter-spacing:.5px}
+h1 small{color:#7d879e;font-weight:400;font-size:12px;margin-left:6px}
+.lock{display:inline-block;font-size:11px;background:#16233a;color:#6ea8ff;border-radius:20px;padding:2px 9px;margin-top:5px}
+main{padding:12px 14px;max-width:720px;margin:0 auto}
+.card{background:#131722;border:1px solid #1e2331;border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:15px;color:#9fb0cc;font-weight:600}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{font:inherit;border:0;border-radius:10px;padding:11px 15px;background:#2b6cff;color:#fff;cursor:pointer}
+button.g{background:#1d2534;color:#c8d3e8}button.d{background:#8b2f3c}button:disabled{opacity:.4}
+input,select{font:inherit;background:#0e121b;border:1px solid #263049;border-radius:10px;color:#e8ecf4;padding:11px 12px;width:100%}
+label{font-size:12px;color:#7d879e;display:block;margin:10px 0 4px}
+.st{font-size:11px;padding:2px 8px;border-radius:20px;background:#1d2534;color:#9fb0cc}
+.st.lobby{background:#16233a;color:#6ea8ff}.st.racing{background:#2a1f10;color:#ffb547}
+.st.finished{background:#132a1b;color:#5fd39a}.st.error{background:#2a1416;color:#ff7b86}
+.room{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #1c2231}
+.room:last-child{border:0}
+.room b{font-size:15px}.room i{font-style:normal;color:#7d879e;font-size:12px}
+.big{font-size:30px;font-weight:700;letter-spacing:-.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:8px}
+.kv{background:#0e121b;border-radius:10px;padding:9px 11px}.kv i{font-style:normal;font-size:11px;color:#7d879e;display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:7px 4px;border-bottom:1px solid #1c2231}td:first-child{color:#7d879e;width:34px}
+.me{display:flex;gap:8px;align-items:center;font-size:12px;color:#7d879e;margin-top:6px}
+.dot{width:11px;height:11px;border-radius:3px;display:inline-block;flex:0 0 auto}
+canvas{width:100%;display:block;background:#080a0f;border-radius:12px;border:1px solid #1e2331}
+.bar{height:4px;background:#1e2331;border-radius:3px;overflow:hidden;margin-top:8px}
+.bar>div{height:100%;background:#2b6cff;width:0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0f131c;border-top:1px solid #1e2331;z-index:9}
+nav button{flex:1;background:0;color:#7d879e;border-radius:0;padding:13px 4px;font-size:13px}
+nav button.on{color:#fff;background:#161d2b}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:78px;background:#1d2534;border:1px solid #2b3550;color:#e8ecf4;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:20;max-width:90vw}
+.toast.on{opacity:1}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>kart-arena <small>AI 卡丁车对抗赛</small></h1>
+  <span class="lock" id="lock">锁定赛道 · 加载中</span>
+  <div class="me"><span id="who">未登记队伍</span><button class="g" style="padding:4px 10px;font-size:12px" onclick="team()">换队</button></div>
+</header>
+<main>
+  <section id="v-lobby">
+    <div class="card">
+      <h2>开个房</h2>
+      <label>房名</label><input id="rname" placeholder="例如：周五夜车队">
+      <div class="row" style="margin-top:10px">
+        <select id="rcap" style="flex:1"></select>
+        <select id="rkart" style="flex:1"></select>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button onclick="createRoom()">建房并进房</button>
+        <button class="g" onclick="joinByCode()">用房间号加入</button>
+      </div>
+      <div class="me">凑够人会自动倒计时开赛；不满员可由房主手动开赛、空位补官方基准 AI。</div>
+    </div>
+    <div class="card"><h2>房间列表</h2><div id="rooms">加载中…</div></div>
+  </section>
+
+  <section id="v-room" class="hide">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <b id="rtitle">房间</b><span class="st" id="rstat">—</span>
+      </div>
+      <div class="row" style="margin-top:6px"><i class="dot" style="background:#2b6cff"></i>
+        <span id="rmeta" style="font-size:12px;color:#7d879e"></span>
+        <button class="g" style="margin-left:auto;padding:5px 10px;font-size:12px" onclick="copyCode()">复制房间号</button>
+      </div>
+      <div class="bar" id="cdb"><div></div></div>
+    </div>
+    <div class="card"><h2>座位 <span id="rcount"></span></h2><div id="seats"></div>
+      <label>换上你自己的司机 JSON（本地训练导出）</label>
+      <input type="file" id="driver" accept=".json,application/json">
+      <div class="row" style="margin-top:10px">
+        <button id="startBtn" onclick="startRace()">开赛</button>
+        <button class="g" onclick="watchRace()">进观战</button>
+        <button class="d" onclick="leave()">退房</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-watch" class="hide">
+    <div class="card">
+      <canvas id="cv" height="430"></canvas>
+      <div class="row" style="margin-top:9px;justify-content:space-between">
+        <button class="g" style="padding:7px 12px;font-size:13px" onclick="toggle()">⏯ 暂停</button>
+        <span id="clock" style="font-size:13px;color:#7d879e">0.000s</span>
+        <button class="g" style="padding:7px 12px;font-size:13px" onclick="spd()"><span id="spdt">1×</span></button>
+      </div>
+    </div>
+    <div class="card"><h2>实时排名</h2><table id="live"></table></div>
+    <div class="card"><h2>官方成绩（服务端权威复算）</h2><div id="final"></div></div>
+  </section>
+</main>
+<nav>
+  <button data-v="lobby" class="on" onclick="go('lobby')">大厅</button>
+  <button data-v="room" onclick="go('room')">房间</button>
+  <button data-v="watch" onclick="go('watch')">观战</button>
+</nav>
+<div class="toast" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s),C=['#2b6cff','#ff5d5d','#5fd39a','#ffb547','#c77dff','#4dd0e1','#f06292','#a5d6a7'];
+let S={team:localStorage.getItem('ka-team')||'',token:localStorage.getItem('ka-token')||'',room:null,rid:null,
+       frames:null,cur:0,playing:true,speed:1,anim:null,poll:null,cfg:{}};
+const toast=(m,ok=1)=>{const t=$('#toast');t.textContent=(ok?'✓ ':'✗ ')+m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2600)};
+async function api(path,opt={}){
+  const r=await fetch(path,{...opt,headers:{'Content-Type':'application/json',...(S.token?{'X-Team-Token':S.token}:{}),...(opt.headers||{})}});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||j.error||r.status);return j;}
+function go(v){['lobby','room','watch'].forEach(x=>$('#v-'+x).classList.toggle('hide',x!==v));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));}
+function b64(buf){let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s);}
+async function boot(){
+  S.cfg=await api('/api/config');
+  $('#lock').textContent=`锁定赛道 · ${S.cfg.trackName} · ${S.cfg.laps} 圈`;
+  $('#rcap').innerHTML=S.cfg.capacities.map(c=>`<option value="${c}">${c} 人房</option>`).join('');
+  $('#rkart').innerHTML=Object.entries(S.cfg.kartChoices).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  $('#who').textContent=S.team?`队伍：${S.team}`:'未登记队伍';
+  if(!S.team)team();
+  await loadRooms();
+  const q=new URLSearchParams(location.search);
+  if(q.get('room')){S.rid=q.get('room');await openRoom(S.rid);go('room');}
+}
+function team(){const n=prompt('你的队伍名（1–32 字）',S.team);if(!n)return;S.team=n.trim();
+  api('/api/teams',{method:'POST',body:JSON.stringify({name:S.team})}).then(j=>{S.token=j.token;
+  localStorage.setItem('ka-team',S.team);localStorage.setItem('ka-token',j.token);$('#who').textContent='队伍：'+S.team;toast('已登记 '+S.team);}).catch(e=>toast(e.message,0));}
+async function loadRooms(){
+  const j=await api('/api/rooms');
+  $('#rooms').innerHTML=(j.rooms||[]).length?j.rooms.map(r=>`<div class="room">
+    <div><b>${r.name}</b><br><i>${r.id} · ${r.kartName} · ${r.joined}/${r.capacity} 人${r.countdown?` · ${r.countdown}s 后开赛`:''}</i></div>
+    <div class="row"><span class="st ${r.status}">${({lobby:'等人中',racing:'比赛中',finished:'已出成绩',error:'出错'})[r.status]}</span>
+    <button class="g" style="padding:6px 11px;font-size:13px" onclick="enter('${r.id}')">进房</button></div></div>`).join('')
+    :'<i style="color:#7d879e;font-size:13px">还没有房间，上面建一个。</i>';
+}
+async function enter(id){S.rid=id;await openRoom(id);go('room');}
+async function createRoom(){
+  if(!S.token)return team();
+  const cap=+$('#rcap').value,kart=+$('#rkart').value,name=$('#rname').value;
+  try{const j=await api('/api/rooms',{method:'POST',body:JSON.stringify({capacity:cap,kart,name})});
+    S.rid=j.id;toast('房间已建 '+j.id);await openRoom(j.id);go('room');}catch(e){toast(e.message,0)}}
+function joinByCode(){const c=prompt('房间号（形如 r1a2b3c）');if(c)enter(c.trim());}
+function copyCode(){navigator.clipboard?.writeText(S.rid);toast('已复制 '+S.rid)}
+async function openRoom(id){
+  try{const r=await api('/api/rooms/'+id);S.room=r;renderRoom();}catch(e){toast(e.message,0)}}
+function renderRoom(){
+  const r=S.room;if(!r)return;
+  $('#rtitle').textContent=r.name;const st=$('#rstat');
+  st.textContent=({lobby:'等人中',racing:'比赛中',finished:'已出成绩',error:'出错'})[r.status];
+  st.className='st '+r.status;
+  $('#rmeta').textContent=`${r.id} · ${r.kartName} · ${r.track} ${r.laps}圈`;
+  $('#rcount').textContent=`(${r.joined}/${r.capacity})`;
+  $('#seats').innerHTML=r.seats.map((s,i)=>`<div class="room"><div><b>${s.display}</b><br>
+    <i>车型 ${C[i%C.length]?'':''}${r.kartName} · 司机 ${s.sha256.slice(0,10)}${s.trainedSeconds?` · 训练成绩 ${s.trainedSeconds}s`:''}</i></div>
+    <span class="dot" style="background:${C[i%C.length]}"></span></div>`).join('')||
+    '<i style="color:#7d879e;font-size:13px">空房，等选手进。</i>';
+  const cd=$('#cdb');cd.style.display=r.countdown?'':'none';
+  cd.firstElementChild.style.width=r.countdown?(100-r.countdown/r.capacity*0)+'%':'';
+  $('#startBtn').disabled=r.status!=='lobby';
+  if(r.status==='finished'&&!S.frames)watchRace(1);
+}
+async function leave(){try{await api(`/api/rooms/${S.rid}/leave`,{method:'POST',body:'{}'});toast('已退房');await loadRooms();go('lobby')}catch(e){toast(e.message,0)}}
+async function startRace(){try{const r=await api(`/api/rooms/${S.rid}/start`,{method:'POST',body:'{}'});S.room=r;renderRoom();toast('开赛');watchRace(1)}catch(e){toast(e.message,0)}}
+async function upload(file){
+  const buf=await file.arrayBuffer();
+  try{const r=await api(`/api/rooms/${S.rid}/join`,{method:'POST',body:JSON.stringify({kart:S.room.kart,driver:b64(buf)})});
+    S.room=r;renderRoom();toast('司机已登记')}catch(e){toast(e.message,0)}}
+async function watchRace(soft){
+  if(S.room&&S.room.status==='racing'&&!soft){toast('比赛还在算，稍等');return}
+  try{
+    if(!S.frames||S.rid!==S.lastWatch){const r=await fetch(`/api/rooms/${S.rid}/trace`);
+      if(!r.ok)throw new Error((await r.json().catch(()=>{})).message||'还没有比赛数据');
+      S.frames=await r.json();S.lastWatch=S.rid;S.cur=0;}
+    go('watch');draw();if(!soft)tick();
+  }catch(e){toast(e.message,0)}}
+function draw(){
+  const cv=$('#cv'),ctx=cv.getContext('2d');
+  cv.width=cv.clientWidth*devicePixelRatio;cv.height=430*devicePixelRatio;
+  const f=S.frames;if(!f)return;const cars=f.frames;
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+  for(const fr of cars)for(const c of fr.cars){x0=Math.min(x0,c[0]);x1=Math.max(x1,c[0]);z0=Math.min(z0,c[2]);z1=Math.max(z1,c[2])}
+  const pad=24,sx=(cv.width-pad*2)/(x1-x0||1),sz=(cv.height-pad*2)/(z1-z0||1),sc=Math.min(sx,sz);
+  const P=(x,z)=>[pad+(x-x0)*sc,pad+(z1-z)*sc];
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.strokeStyle='#252c3d';ctx.lineWidth=11*devicePixelRatio;ctx.lineJoin='round';
+  ctx.beginPath();cars.forEach((fr,i)=>fr.cars[0]&&i%3===0&&(i?ctx.lineTo(...P(fr.cars[0][0],fr.cars[0][2])):ctx.moveTo(...P(fr.cars[0][0],fr.cars[0][2]))));
+  ctx.stroke();
+  const fr=cars[Math.min(S.cur,cars.length-1)];
+  (fr.cars||[]).forEach((c,i)=>{const[x,y]=P(c[0],c[2]);
+    ctx.fillStyle=C[i%C.length];ctx.beginPath();ctx.arc(x,y,6.5*devicePixelRatio,0,7);ctx.fill();
+    ctx.fillStyle='#e8ecf4';ctx.font=`${11*devicePixelRatio}px system-ui`;
+    ctx.fillText(`${i+1}`,x+9*devicePixelRatio,y-7*devicePixelRatio)});
+  const done=Math.min(S.cur,cars.length-1);
+  $('#clock').textContent=(S.frames.metadata.tickMs?done*32/1000:0).toFixed(3)+'s';
+  $('#live').innerHTML=(fr.cars||[]).map((c,i)=>({i,c,d:c[13],l:c[14],v:c[12]})).sort((a,b)=>b.d-a.d)
+    .map((o,k)=>`<tr><td>${k+1}</td><td><span class="dot" style="background:${C[o.i%C.length]}"></span> 车${o.i+1}</td>
+    <td>${o.l} 圈</td><td>${o.v.toFixed(1)} km/h</td><td>${o.d.toFixed(0)} m</td></tr>`).join('');
+  if(S.room&&S.room.standings)renderFinal();
+}
+function renderFinal(){
+  const r=S.room;const st=r.statistics||{};
+  $('#final').innerHTML=`<table>${r.standings.map(s=>`<tr><td>${s.rank===1?'🏆':s.rank}</td>
+    <td>起跑位 ${s.slot+1}</td><td>${(s.raceMs/1000).toFixed(3)}s</td><td>${s.outcome}</td></tr>`).join('')}</table>
+    <div class="grid"><div class="kv"><i>车车碰撞响应</i>${st.contacts??'—'}</div>
+    <div class="kv"><i>尾流爆发</i>${st.slipstreamEvents??'—'}</div>
+    <div class="kv"><i>服务端模拟</i>${r.simSeconds??'—'}s</div></div>`;
+}
+function tick(){cancelAnimationFrame(S.anim);let last=performance.now(),acc=0;
+  const step=t=>{if(!S.playing){last=t;S.anim=requestAnimationFrame(step);return}
+    acc+=(t-last)*S.speed;last=t;const dur=32;
+    if(acc>=dur){S.cur=Math.min(S.cur+Math.floor(acc/dur),(S.frames?.frames.length||1)-1);acc=0;draw();}
+    if(S.cur>=(S.frames.frames.length-1))return;S.anim=requestAnimationFrame(step)};
+  S.anim=requestAnimationFrame(step);}
+function toggle(){S.playing=!S.playing;tick()}
+function spd(){const a=[1,2,4,8,.5];S.speed=a[(a.indexOf(S.speed)+1)%a.length];$('#spdt').textContent=S.speed+'×';tick()}
+document.addEventListener('change',e=>{if(e.target.id==='driver'&&e.target.files[0])upload(e.target.files[0])});
+setInterval(async()=>{if(S.rid&&$('#v-room').classList.contains('hide')===false){await openRoom(S.rid)}
+  if(!$('#v-lobby').classList.contains('hide'))await loadRooms()},3000);
+boot().catch(e=>toast(e.message,0));
+</script>
+</body>
+</html>

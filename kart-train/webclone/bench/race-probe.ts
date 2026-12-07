@@ -249,7 +249,7 @@ const collisionEvents: { type: "collision"; kind: "wall" | "kart"; slot: number;
 const landingSequences = Array(lineup.length).fill(0), collisionSequences = Array(lineup.length).fill(0);
 const keyRecords = lineup.map(() => new InputRecorder());
 const compactFrame = () => frames.push({ tick: race.ticks,
-  ...(race.catchupEnabled ? { catchup: race.catchup.states.map(state => ({ ...state })) } : {}),
+  ...(race.catchupEnabled ? { catchup: race.catchup.states.slice(0, lineup.length).map(state => ({ ...state })) } : {}),
   cars: race.envs.map((env, slot) => carColumns(env, slot,
     { ...race.draft.states[slot]!, multiplier: race.draft.multipliers[slot]!, count: race.draft.counts[slot]! },
     landingSequences[slot]!, collisionSequences[slot]!)) });
