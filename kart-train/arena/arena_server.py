@@ -486,8 +486,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise bad("NOT_LOBBY", f"房间是 {entry['status']}，进不去了")
             if len(entry["seats"]) >= entry["capacity"]:
                 raise bad("FULL", "这房满了，去别的房")
-            if any(s["token"] == token for s in entry["seats"]):
-                raise bad("ALREADY", "你已经在这房里了")
+            again = next((s for s in entry["seats"] if s["token"] == token), None)
             wanted = kart if kart is not None else entry["kart"]
             if int(wanted) != int(entry["kart"]):
                 raise bad("KART_MISMATCH", f"这房统一用 {KARTS[entry['kart']]}")
@@ -516,10 +515,20 @@ class Handler(BaseHTTPRequestHandler):
             saved = None
 
         with state_lock:
-            entry["seats"].append({"team": team["name"], "token": token,
-                                   "display": team["name"][:24], "sha256": sha,
-                                   "kart": entry["kart"], "driver": str(saved) if saved else None,
-                                   "trainedSeconds": trained, "joined": now()})
+            if again is not None:
+                # 已经在房里：这次是重交司机，不是重复占位（命令幂等）
+                old = again.get("driver")
+                if saved is not None:
+                    if old and old != str(saved):
+                        Path(old).unlink(missing_ok=True)
+                    again["driver"] = str(saved)
+                    again["sha256"] = sha
+                    again["trainedSeconds"] = trained
+            else:
+                entry["seats"].append({"team": team["name"], "token": token,
+                                       "display": team["name"][:24], "sha256": sha,
+                                       "kart": entry["kart"], "driver": str(saved) if saved else None,
+                                       "trainedSeconds": trained, "joined": now()})
             entry["seats_idx"] = [{"id": s["team"], "name": s["display"],
                                    "driverSha": s["sha256"]} for s in entry["seats"]]
             if len(entry["seats"]) >= entry["capacity"]:
