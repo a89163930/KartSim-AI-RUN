@@ -76,9 +76,10 @@ def import_model(filename, payload, state, runs, tracks, kart_ids):
         elif int(marked) != repeat:
             raise ValueError("文件名中的 repeat 和 PT 内部记录不一致。")
         heads = checkpoint_heads(checkpoint)
-        if checkpoint["policy"]["obs_mean"].shape != (82,):
-            raise ValueError("只支持当前 82 输入的模型，旧版观测结构不能继续训练。")
-        policy = Policy(82, heads=heads)
+        saved_dim = tuple(checkpoint["policy"]["obs_mean"].shape)
+        if saved_dim not in [(82,), (100,)]:
+            raise ValueError("只支持当前观测结构的模型：82 维（单车）或 100 维（带对手），旧版观测结构不能继续训练。")
+        policy = Policy(saved_dim[0], heads=heads)
         policy.load_state_dict(checkpoint["policy"], strict=True)
         if any(not torch.isfinite(value).all().item() for value in policy.state_dict().values()):
             raise ValueError("模型包含无效数值。")

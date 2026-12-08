@@ -2,9 +2,12 @@
 // webclone/bench/kartrl.ts, copied so that it needs only the kart, the road surface and the route sections and
 // can run inside the page. The training code is not touched; live-ref.ts runs both side by side and fails unless
 // every number is identical. If the observation in kartrl.ts ever changes, change this file the same way.
+// The rival block is the one part that is NOT copied: both sides call bench/rival-observe.ts, because "the kart
+// I train against" and "the kart I race against" must produce the same 18 numbers or the driver is useless.
 
 import { applyFinishDriftDistanceGuard, buildFinishContext, finishContext, FINISH_OBS_DIM } from "./finish-context";
 import { decodeAction, encodeAction } from "./action-space";
+import { PACK_OBS_DIM, RIVAL_OBS_START, writeRivalObservation, type RivalView } from "./rival-observe";
 interface Vec { x: number; y: number; z: number }
 interface Gate { c: Vec; n: Vec }
 
@@ -50,13 +53,23 @@ export function buildLiveTrack(sections: any[], surface: any, trackId = "", firs
 
 export class Observer {
   readonly obs: Float32Array;
+  /** 同组对手视图；null = 这个司机只看得到自己（82 维）。 */
+  private rivals: RivalView | null = null;
   private readonly a: Vec = { x: 0, y: 0, z: 0 }; private readonly b: Vec = { x: 0, y: 0, z: 0 };
   private readonly down7: Vec = { x: 0, y: -7, z: 0 }; private readonly downFall: Vec = { x: 0, y: -FALL_PROBE_M, z: 0 };
 
   constructor(private readonly surface: any, private readonly track: LiveTrack,
     obsDim = FINISH_OBS_DIM, private readonly laps = 1, private readonly finishDriftGuard = false) {
-    if (obsDim !== FINISH_OBS_DIM) throw new Error(`Driver observation size ${obsDim} is obsolete; expected ${FINISH_OBS_DIM}`);
+    if (obsDim !== FINISH_OBS_DIM && obsDim !== PACK_OBS_DIM)
+      throw new Error(`Driver observation size ${obsDim} is obsolete; expected ${FINISH_OBS_DIM} or ${PACK_OBS_DIM}`);
     this.obs = new Float32Array(obsDim);
+  }
+
+  /** 接上同组对手：100 维司机才能接。82 维司机没有对手头，接了就是写空。 */
+  attachRivals(rivals: RivalView): void {
+    if (this.obs.length !== PACK_OBS_DIM) throw new Error(`attachRivals() needs a ${PACK_OBS_DIM}-dimension observer`);
+    if (this.rivals) throw new Error("attachRivals(): the rival view is already attached");
+    this.rivals = rivals;
   }
 
   shouldGuardDrift(v: any, route?: { lap: number }): boolean {
@@ -148,6 +161,8 @@ export class Observer {
     if (!route || !this.track.finish) throw new Error("Finish observations require the current route state");
     const [last, metres] = finishContext(this.track.finish, route, this.laps);
     o[80] = last; o[81] = metres / 1000;
+    const view = this.rivals;
+    if (view) writeRivalObservation(view.self(), view.peers(), o, RIVAL_OBS_START);
     return below;
   }
 }

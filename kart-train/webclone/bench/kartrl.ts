@@ -4,6 +4,7 @@
 import { KartEnv, type Keys } from "./kartenv";
 import { decodeAction, encodeAction, steerObservation } from "./action-space";
 import { applyFinishDriftDistanceGuard, buildFinishContext, finishContext, FINISH_OBS_DIM } from "./finish-context";
+import { PACK_OBS_DIM, RIVAL_OBS_START, writeRivalObservation, type RivalView } from "./rival-observe";
 import { ExceedRewardTracker } from "./exceed-reward";
 import { rayGridFor, type RayGrid } from "./ray-grid";
 import { shortestBranchForks, type BranchFork } from "./route-shortcuts";
@@ -260,8 +261,11 @@ export interface RlOptions {
 }
 
 export class RlEnv {
-  readonly obs: Float32Array;
+  /** 单车 82 维；接上组内对手后是 100 维（见 attachRivals）。 */
+  obs: Float32Array;
   readonly env: KartEnv;
+  /** 组内对手视图（race-probe / env-server 的 pack 模式注入）；null 就是单车训练。 */
+  private rivals: RivalView | null = null;
   steps = 0; progress = 0; outcome = 0; raceMs = 0; speedKmh = 0;
   /** Diagnostic only: the KSV part of the last decision's reward. */
   ksvReward = 0;
@@ -290,12 +294,41 @@ export class RlEnv {
   private readonly a: Vec = { x: 0, y: 0, z: 0 }; private readonly b: Vec = { x: 0, y: 0, z: 0 };
   private readonly down7: Vec = { x: 0, y: -7, z: 0 }; private readonly downFall: Vec = { x: 0, y: -FALL_PROBE_M, z: 0 };
 
-  constructor(shared: KartEnv, readonly info: TrackInfo, readonly options: RlOptions) {
+  constructor(shared: KartEnv, readonly info: TrackInfo, readonly options: RlOptions,
+    vehicle: KartEnv = new KartEnv({ track: "", param: "", laps: shared.laps, share: shared })) {
     this.obs = new Float32Array(FINISH_OBS_DIM);
-    this.env = new KartEnv({ track: "", param: "", laps: shared.laps, share: shared });
+    this.env = vehicle;
     this.surface = shared.world.surface;
     this.rays = rayGridFor(this.surface);
     for (const fork of info.shortcutForks ?? []) this.shortcutPreferred.set(fork.section, fork.preferred);
+  }
+
+  /**
+   * 接上组内对手：观测从 82 维加宽到 100 维（尾部 18 维的契约见 bench/rival-observe.ts）。
+   * 必须在第一次 step 之前调用，否则网络会在同一场里读到两种长度不一样的观测。
+   */
+  attachRivals(rivals: RivalView): void {
+    if (this.rivals) throw new Error("attachRivals(): 对手视图已经接过");
+    if (this.steps) throw new Error("attachRivals(): 必须在第一次 step 之前调用");
+    this.rivals = rivals;
+    // 把已有的 82 维原样搬过去，不让加宽瞬间出现一帧空观测。
+    const widened = new Float32Array(PACK_OBS_DIM);
+    widened.set(this.obs.subarray(0, Math.min(this.obs.length, FINISH_OBS_DIM)));
+    this.obs = widened;
+  }
+
+  /** 当前观测带不带对手块。 */
+  get seesRivals(): boolean { return this.rivals !== null; }
+  /** 上一拍是否撞墙、上一拍按键、是否还在发车窗口内：一致性校验要把同样的值喂给比赛侧。 */
+  get lastWall(): boolean { return this.wall; }
+  get lastPrev(): readonly number[] { return this.prev; }
+  get lastOfficial(): boolean { return this.official && this.env.now - this.env.startAt < 100; }
+
+  /** 只重算观测、不推进物理：给一致性校验和调试面板用，不动 episode 的累积量。 */
+  syncObservation(): Float32Array {
+    this.section = this.env.world.getRouteState(this.env.v).section;
+    this.observe();
+    return this.obs;
   }
 
   reset(forceOfficial?: boolean): Float32Array {
@@ -658,6 +691,9 @@ export class RlEnv {
     }
     const [last, metres] = finishContext(this.info.finish!, env.world.getRouteState(v), env.laps);
     o[80] = last; o[81] = metres / 1000;
+    // 对手块只从 rival-observe.ts 那一份实现里长出来；训练与比赛共用同一个视图构造器。
+    const view = this.rivals;
+    if (view) writeRivalObservation(view.self(), view.peers(), o, RIVAL_OBS_START);
     return below;
   }
 }

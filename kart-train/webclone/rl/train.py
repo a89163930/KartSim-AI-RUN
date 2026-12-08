@@ -42,7 +42,7 @@ HERE = Path(__file__).resolve().parent
 PACKED = (HERE / "env-server.mjs").exists()
 BENCH = HERE.parent / "bench"
 CLIENT = HERE if PACKED else HERE.parent / "KartSim-src" / "client"
-SOURCES = ["action-space.ts", "finish-context.ts", "kart-profile.ts", "kart-build.ts", "kartenv.ts", "kartrl.ts", "route-shortcuts.ts",
+SOURCES = ["action-space.ts", "finish-context.ts", "rival-observe.ts", "kart-profile.ts", "kart-build.ts", "kartenv.ts", "kartrl.ts", "route-shortcuts.ts",
            "stationary-roads.ts", "rail-config.ts", "exceed-reward.ts", "ray-grid.ts", "reverse-guard.ts",
            "ksv.ts", "ksv-info.ts",
            "ksv-graft.ts", "ksv-reference.ts", "ksv-merge.ts", "env-server.ts", "rho-extract.ts", "track-info.ts",
@@ -278,7 +278,7 @@ class Worker:
             self.close()
             raise SystemExit(f"env server did not start (track {track}); run it by hand with mode 'bench' to see why")
         self.n, self.obs_dim, self.n_actions, self.lap_length = struct.unpack("<iiif", header[4:])
-        if self.obs_dim != 82:
+        if self.obs_dim not in (82, 100):
             self.close()
             raise SystemExit("env server observation version differs from this task; refresh the training package")
         if self.n_actions < steer_choices * 24:
@@ -871,10 +871,10 @@ def main():
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False) if checkpoint_path else None
     saved_heads = checkpoint_heads(checkpoint) if checkpoint is not None else None
     saved_obs_dim = len(checkpoint["policy"]["obs_mean"]) if checkpoint is not None else None
-    saved_finish = saved_obs_dim == 82
+    saved_finish = saved_obs_dim in (82, 100)
     if checkpoint is not None:
-        if saved_obs_dim != 82:
-            ap.error("checkpoint uses a retired observation layout; start a new 82-input run")
+        if saved_obs_dim not in (82, 100):
+            ap.error("checkpoint uses a retired observation layout; start a new 82 or 100 input run")
     if args.resume and checkpoint is not None and int(checkpoint.get("args", {}).get("repeat", BASE_REPEAT)) != args.repeat:
         ap.error("--resume must keep the checkpoint's --repeat; use --init and a new --name to change the decision rhythm")
     if args.resume and checkpoint is not None \

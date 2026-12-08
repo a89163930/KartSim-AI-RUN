@@ -41,15 +41,15 @@ PORT = config.LIVE_PORT
 # what a driver file holds besides the model; files of another version are made again (outdated_drivers)
 DRIVER_VERSION = 8
 # copied next to the game client and bundled there, like the training environment (train.prepare)
-SOURCES = ["action-space.ts", "finish-context.ts", "route-shortcuts.ts", "stationary-roads.ts", "rail-config.ts",
+SOURCES = ["action-space.ts", "finish-context.ts", "rival-observe.ts", "route-shortcuts.ts", "stationary-roads.ts", "rail-config.ts",
            "live-policy.ts", "live-observe.ts", "live-driver.ts", "live-ref.ts", "obstacle-scene.ts",
            "virtual-walls.mjs"]
 PAGE_SOURCES = ["live-clock.ts", "live-hook.ts", "live-appearance.ts", "live-policy.ts", "live-observe.ts", "live-driver.ts", "live-trajectory.ts",
-                "live-replays.ts", "action-space.ts", "finish-context.ts", "vite.ai.config.ts"]
+                "live-replays.ts", "action-space.ts", "finish-context.ts", "rival-observe.ts", "vite.ai.config.ts"]
 
 
 def source_file(name):
-    return (config.BENCH if name in ("action-space.ts", "finish-context.ts", "route-shortcuts.ts",
+    return (config.BENCH if name in ("action-space.ts", "finish-context.ts", "rival-observe.ts", "route-shortcuts.ts",
                                      "stationary-roads.ts", "rail-config.ts", "obstacle-scene.ts",
                                      "virtual-walls.mjs") else HERE) / name
 

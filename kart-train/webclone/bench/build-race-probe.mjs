@@ -62,7 +62,7 @@ if (!collisionSource.includes("function Pi0(n, e, t, i = 1, r = 1)"))
 mkdirSync(output, { recursive: true });
 copyFileSync(path.join(client, "kart-profiles.json"), path.join(output, "kart-profiles.json"));
 await build({
-  entryPoints: [path.join(here, "race-probe.ts"), path.join(here, "race-probe-check.ts")],
+  entryPoints: [path.join(here, "race-probe.ts"), path.join(here, "race-probe-check.ts"), path.join(here, "pack-observe-check.ts")],
   outdir: output, outExtension: { ".js": ".mjs" },
   bundle: true, platform: "node", format: "esm", target: "node22",
   nodePaths: [path.join(client, "node_modules")],
@@ -72,7 +72,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: "upstream" }, () => ({ contents: collisionSource, loader: "js" }));
     b.onResolve({ filter: /^\.\/src\// }, args => ({ path: path.resolve(client, args.path) +
       (path.extname(args.path) ? "" : ".ts") }));
-    b.onResolve({ filter: /^\.\/(action-space|finish-context)$/ }, args =>
+    b.onResolve({ filter: /^\.\/(action-space|finish-context|rival-observe)$/ }, args =>
       ({ path: path.join(here, `${args.path}.ts`) }));
     b.onResolve({ filter: /\?(raw|url)$/ }, args => ({
       path: path.resolve(args.resolveDir, args.path.replace(/\?(raw|url)$/, "")), namespace: "raw",

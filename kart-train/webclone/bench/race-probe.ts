@@ -10,6 +10,8 @@ import { Observer, buildLiveTrack } from "../live/live-observe";
 import { solverInfo } from "upstream:kart-pair";
 import { COLUMNS, FORMAT, INPUT_KEYS, InputRecorder, VERSION, keyMask, readRace, trackAssetPath } from "../race/race-format.mjs";
 import { decodeAction } from "./action-space";
+import { FINISH_OBS_DIM } from "./finish-context";
+import { NO_RIVALS, PACK_OBS_DIM, packViews } from "./rival-observe";
 import { loadLineup } from "../race/race-lineup.mjs";
 import { loadRailRegistry } from "./rail-config";
 import { REPLAY_KEYS, edgesBetween, parseTrajectory, standardConfiguration, standardProblems, type ReplayEdge } from "../live/live-trajectory";
@@ -41,9 +43,11 @@ for (const entry of lineup) {
   if (JSON.stringify(raceOf(model)) !== JSON.stringify(raceSettings)) throw Error(`选手 ${entry.name} 的模式或速度不一致`);
   // Every racer drives the one kart the track is loaded with, so a field of mixed garage builds cannot be raced.
   if ((model.build ?? "") !== (file.build ?? "")) throw Error(`选手 ${entry.name} 的车辆改装不一致`);
-  if (model.tickMs !== 16 || !Number.isInteger(model.repeat) || model.repeat < 1 || model.obsDim !== 82 ||
+  if (model.tickMs !== 16 || !Number.isInteger(model.repeat) || model.repeat < 1 ||
+    ![FINISH_OBS_DIM, PACK_OBS_DIM].includes(model.obsDim) ||
     !Number.isInteger(file.laps) || file.laps < 1 || !Number.isFinite(seconds) || seconds <= 0 || seconds > 300 ||
-    ![collisionArg, draftArg, catchupArg].every(arg => ["0", "1"].includes(arg))) throw Error("Invalid driver timing, observation format, laps or probe limits");
+    ![collisionArg, draftArg, catchupArg].every(arg => ["0", "1"].includes(arg)))
+    throw Error("Invalid driver timing, observation format, laps or probe limits");
 }
 
 // A virtual map reuses its base track; wall documents are keyed by the base id.
@@ -163,6 +167,10 @@ if (faithful) {
   const policy = new Policy(file);
   const solo = new FaithfulSolo(shared, file.repeat, file.finishDriftGuard === true,
     file.finishAware !== false, file.equalBranches === true);
+  // 单人忠实回放里场上只有一台车，但 100 维司机的尾部仍要存在（全零），否则它跑的
+  // 就不是它训练时看到的那个观测空间。
+  const soloSeesRivals = file.obsDim === PACK_OBS_DIM;
+  if (soloSeesRivals) solo.rl.attachRivals(NO_RIVALS);
   const frames: { tick: number; cars: number[][] }[] = [];
   const collisionEvents: { type: "collision"; kind: "wall"; slot: number; timeMs: number; strength: number }[] = [];
   let landingSequence = 0, collisionSequence = 0;
@@ -211,7 +219,7 @@ if (faithful) {
     provenance: { ...solverInfo, trackSha256: createHash("sha256").update(readFileSync(track)).digest("hex") },
     statistics: { contacts: collisionEvents.length, wallSeconds: (performance.now() - started) / 1000,
       trace: [], slipstreamCounts: [0], catchup: { affectedTicks: [0], minDrag: [1], maxGap: [0] } },
-    experimental: true, opponentObservations: false, training: false });
+    experimental: true, opponentObservations: soloSeesRivals, training: false });
   writeFileSync(output, JSON.stringify(result) + "\n");
   if (trajectory) writeFileSync(trajectoryArg, JSON.stringify(trajectory(outcome)));
   console.log(JSON.stringify({ ...result, frames: undefined, events: undefined, inputs: undefined,
@@ -242,7 +250,14 @@ for (const { file } of lineup) {
 }
 const liveTrack = buildLiveTrack(shared.road.sections, shared.world.surface, baseTrackId, shared.road.firstSection);
 const drivers = lineup.map(({ file }) => new Driver(new Policy(file),
-  new Observer(shared.world.surface, liveTrack, 82, file.laps, file.finishDriftGuard === true)));
+  new Observer(shared.world.surface, liveTrack, file.obsDim, file.laps, file.finishDriftGuard === true)));
+// 100 维司机看得见对手：同组其它车的实时视图走 rival-observe.ts 的统一构造器，尾流位直接拿
+// RaceProbe 自己的 PackSlipstreams，所以训练里学到的“它在吃尾流”和比赛里算出来的是同一个东西。
+const rivalViews = packViews(race.envs, slot => !!race.draft.states[slot]!.windowActive);
+let rivalsSeen = 0;
+drivers.forEach((driver, slot) => {
+  if (lineup[slot]!.file.obsDim === PACK_OBS_DIM) { driver.observer.attachRivals(rivalViews[slot]!); rivalsSeen++; }
+});
 const trace: unknown[] = [];
 const frames: { tick: number; cars: number[][]; catchup?: { gap: number; drag: number; steering: number }[] }[] = [];
 const collisionEvents: { type: "collision"; kind: "wall" | "kart"; slot: number; timeMs: number; strength: number }[] = [];
@@ -312,7 +327,7 @@ const result = readRace({ format: FORMAT, version: VERSION,
     slipstreamCounts: race.draft.counts.slice(0, lineup.length),
     catchup: { affectedTicks: race.catchup.affectedTicks.slice(0, lineup.length),
       minDrag: race.catchup.minDrag.slice(0, lineup.length), maxGap: race.catchup.maxGap.slice(0, lineup.length) } },
-  experimental: true, opponentObservations: false, training: false });
+  experimental: true, opponentObservations: rivalsSeen > 0, training: false });
 writeFileSync(output, JSON.stringify(result) + "\n");
 console.log(JSON.stringify({ ...result, frames: undefined, events: undefined, inputs: undefined,
   statistics: { ...result.statistics, trace: undefined,

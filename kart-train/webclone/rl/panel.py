@@ -967,7 +967,7 @@ def track_sections(track):
     """Read-only course map, with ids and safe starts from the actual training environment."""
     row = next(row for row in tracks() if row["track"] == track)
     client, bench = newmap.CLIENT, HERE.parent / "bench"
-    sources = ["action-space.ts", "finish-context.ts", "kart-profile.ts", "kart-build.ts", "kartenv.ts", "kartrl.ts",
+    sources = ["action-space.ts", "finish-context.ts", "rival-observe.ts", "kart-profile.ts", "kart-build.ts", "kartenv.ts", "kartrl.ts",
                "route-shortcuts.ts",
                "stationary-roads.ts", "rail-config.ts", "track-sections.ts", "rho-extract.ts", "obstacle-scene.ts",
                "virtual-walls.mjs"]

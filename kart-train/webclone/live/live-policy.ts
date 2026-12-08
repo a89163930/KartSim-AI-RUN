@@ -46,6 +46,10 @@ export class Policy {
   /** Original action IDs 0..71, plus the both-direction chords 72..95. */
   act(obs: Float32Array): number {
     const x = this.input, f = Math.fround;
+    // 82 and 100 are both current; a length that does not match the file means whoever wired this
+    // driver up forgot the rival block, and reading `undefined` as 0 would hide that forever.
+    if (obs.length !== x.length)
+      throw new Error(`observation has ${obs.length} values but this driver needs ${x.length}`);
     for (let i = 0; i < x.length; i++) x[i] = Math.max(-8, Math.min(8, f(f(obs[i]! - this.mean[i]!) / this.scale[i]!)));
     let from = x;
     for (let index = 0; index < this.layers.length; index++) {

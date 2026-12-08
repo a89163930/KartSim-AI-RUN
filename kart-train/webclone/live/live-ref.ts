@@ -9,6 +9,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { KartEnv } from "./kartenv";
 import { RlEnv, OUTCOME, buildTrackInfo } from "./kartrl";
+import { FINISH_OBS_DIM } from "./finish-context";
+import { NO_RIVALS, PACK_OBS_DIM } from "./rival-observe";
 import { Policy } from "./live-policy";
 import { Observer, buildLiveTrack } from "./live-observe";
 import { Driver } from "./live-driver";
@@ -19,7 +21,8 @@ if (!prefix) { console.error("usage: node live-ref.mjs <track.1s> <param.xml> <d
 const file = JSON.parse(readFileSync(driverPath!, "utf8")), laps = Number(lapsArg);
 const policy = new Policy(file);
 const OBS_DIM = file.obsDim;
-if (OBS_DIM !== 82) throw new Error(`Driver observation size ${OBS_DIM} is obsolete; expected 82`);
+if (OBS_DIM !== FINISH_OBS_DIM && OBS_DIM !== PACK_OBS_DIM)
+  throw new Error(`Driver observation size ${OBS_DIM} is obsolete; expected ${FINISH_OBS_DIM} or ${PACK_OBS_DIM}`);
 
 const kart = file.kart ?? 0;
 const railConfig = await loadRailRegistry(track!);
@@ -32,6 +35,8 @@ const info = buildTrackInfo(shared);
 const maxSteps = Math.trunc(300 / (file.repeat * 0.016));
 const rl = new RlEnv(shared, info, { repeat: file.repeat, maxSteps, officialProb: 1, rng: () => 0,
   finishAware: true, finishDriftGuard: file.finishDriftGuard === true });
+// 100 维司机在没有对手的比赛里也要把尾部 18 维补出来（全零），否则它跑的并不是自己训练时看到的那个观测空间。
+if (OBS_DIM === PACK_OBS_DIM) rl.attachRivals(NO_RIVALS);
 
 const seen: Float32Array[] = [], actions: number[] = [], policyActions: number[] = [];
 let obs = rl.reset(true), done = 0;
@@ -47,9 +52,11 @@ const secondsA = rl.outcome === OUTCOME.finished ? rl.raceMs / 1000 : rl.steps *
 console.log(`RESULT training environment: outcome=${outcomeA} time=${secondsA.toFixed(3)} s decisions=${actions.length}`);
 
 const env = new KartEnv({ track: "", param: "", laps, share: shared });
-const driver = new Driver(policy, new Observer(shared.world.surface,
+const observer = new Observer(shared.world.surface,
   buildLiveTrack(shared.road.sections, shared.world.surface, shared.trackId, shared.road.firstSection),
-  OBS_DIM, laps, file.finishDriftGuard === true));
+  OBS_DIM, laps, file.finishDriftGuard === true);
+if (OBS_DIM === PACK_OBS_DIM) observer.attachRivals(NO_RIVALS);
+const driver = new Driver(policy, observer);
 env.reset(); driver.reset();
 const rowOf = (v: any, action: number): number[] => {
   const p = v.body.position, u = v.body.linearVelocity;

@@ -57,26 +57,64 @@ RIVALS = 3, RIVAL_FEATURES = 6, RIVAL_DIM = 18
 契约由 `bench/rival-observe.test.ts` 钉死（11 条：反对称性、忽略已完赛、只留最近、
 块内定序与 peer 数组顺序无关、极值截断、纯函数无副作用、只写自己切片）。
 
-## 待改的硬编码维度（一处不漏）
+## 维度接线（已改完）
 
-`FINISH_OBS_DIM = 82` 之外，还有 6 处字面量等着：
+观测不再是一个数，而是**两种并存**的形状，旧存档和新司机同时可用：
 
-| 位置 | 现状 |
+| 常量 | 值 | 位置 |
+| --- | --- | --- |
+| `FINISH_OBS_DIM` | 82 | `bench/finish-context.ts`（单车，母体原样） |
+| `RIVAL_OBS_START` | 82 | `bench/rival-observe.ts`（对手块起点） |
+| `PACK_OBS_DIM` | 100 | `bench/rival-observe.ts`（82 + 18） |
+
+两边都只认这两个值，多余的一律拒：
+
+| 位置 | 现在的行为 |
 | --- | --- |
-| `bench/finish-context.ts:6` | `FINISH_OBS_DIM = 82` |
-| `bench/race-probe.ts:44` | `model.obsDim !== 82` 直接拒收 |
-| `live/live-ref.ts:22` | `OBS_DIM !== 82` 抛错 |
-| `live/live-observe.ts:58` | `obsDim !== FINISH_OBS_DIM` 抛错 |
-| `rl/model_import.py:79,81` | `(82,)` 与 `Policy(82, ...)` |
-| `bench/stationary-roads.test.ts:231,252` | 断言头部 82 / `obs.length` 82 |
-| `bench/gpu/m4/check_rl_server.py:43` | `(82,)` |
+| `bench/rival-observe.ts` | `packViews(karts, boosting)` 是对手视图的唯一构造器，`RIVAL_OBS_START`/`PACK_OBS_DIM` 也从这里发 |
+| `bench/kartrl.ts` | `attachRivals(view)` 把观测加宽到 100，`observe()` 尾部写对手块；没接就是 82，逐帧不变 |
+| `live/live-observe.ts` | `Observer` 接受 82 或 100；`attachRivals(view)` 只能接在 100 维上 |
+| `bench/race-probe.ts` | 每个席位按自己司机文件的 `obsDim` 接视图；100 维司机的第 6 个特征直接取 `PackSlipstreams.windowActive` |
+| `live/live-ref.ts` | 82 或 100；100 维单车跑计时赛时尾部补全零，保证跑的是自己训练时那个观测空间 |
+| `live/live-policy.ts` | `act()` 先检查观测长度与司机要求一致，长度不对直接报错，不会把 `undefined` 当 0 喗掉 |
+| `rl/model_import.py` | 按存档里的 `obs_mean` 长度建 `Policy`，只认 82 / 100 |
+| `rl/train.py` | 头部 `obs_dim` 只认 82 / 100（维度仍是从 KRL1 头动态解包，没写死） |
+
+因为 `rival-observe.ts` 现在被两边共用，它已被加进所有拷贝清单：
+`rl/train.py SOURCES`、`live/live.py SOURCES/PAGE_SOURCES/source_file`、
+`rl/panel.py track_sections`，以及 `bench/build-race-probe.mjs` 的 `./` 别名。
+
+## 验收门槛状态
+
+| 门槛 | 状态 | 实测 |
+| --- | --- | --- |
+| 1 `rival-observe.test.ts` 全绿 | ✅ | 11/11 pass |
+| 2 训练/比赛 100 维逐位相等 | ✅ | `pack-observe-check.mjs` 4 车 2000 拍：40 万个值 `differing=0`，每拍 3 个对手头全被写满 |
+| 3 关掉 pack 与母体逐帧一致 | ✅ | 2 车 20 秒：改动前后比赛文件只差 `statistics.wallSeconds`（本来就是跑图耗时），frames/standings/events/inputs 逐字节相同；`env-server` 头部仍报 `obsDim=82` |
+| 5 的导出环节 | ✅ | 把 82 维司机垫成 100 维（对手列权重置零）后，`race-probe` 接受且 `opponentObservations=true`，四车同场与 82 维逐帧一致 |
+| 4 pack 冒烟（碰撞率、对手奖励占比） | ⬜ 待 `env-server --pack` | |
+| 5 的模型来源（练出来的 100 维司机） | ⬜ 待 pack 训练 | |
+
+跑法（服务器，arena 目录）：
+
+```bash
+export PATH=$HOME/.local/bin:$PATH
+CLIENT=kart-train/webclone/KartSim-src/client
+node kart-train/webclone/bench/build-race-probe.mjs $CLIENT kart-train/webclone/local/race-probe
+cd $CLIENT
+node ../local/race-probe/pack-observe-check.mjs village_R01-track.1s 4 2000 1587
+node --import ./node_modules/tsx/dist/loader.mjs --test ../../bench/rival-observe.test.ts
+```
 
 ## 车群训练怎么接
 
 在 `env-server` 增加 `--pack <1..8>`：把 N 个环境按序切成 `N / pack` 组，
 **组内**每拍跑一次 `PackCatchup.update → PackSlipstreams.update → step 全部 →
 resolvePackCollisions`，**组间完全独立**（否则 64 台车一锅粥，不是比赛）。
-`RlEnv.observe()` 末尾追加 `writeRivalObservation(自己, 同组其他车, obs, 82)`。
+这一步要在 `RlEnv` 里把 `step()` 拆成 begin/tick×repeat/end，因为耦合必须锁拍：
+一台车跑第二拍物理时，同组其它车必须还停在第一拍。（待做）
+`RlEnv.observe()` 末尾追加对手块已做：两侧都通过 `attachRivals(packViews(...)[i])` 注入，
+绝对不在 `kartrl.ts` 里重写一遍取数。
 
 奖励仍保留母体的「前进米数 − 碰墙」骨架，只在 pack 模式下追加名次相对项：
 超越/被超与车距变化计入回报。具体系数开训前用短冒烟标定，

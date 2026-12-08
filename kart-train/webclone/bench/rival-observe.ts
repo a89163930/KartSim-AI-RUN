@@ -7,12 +7,18 @@
 // 纯函数：只读 peers，只写 out 的一个切片，不碰任何车辆状态，因此同输入必同输出。
 // 特征全部落在自车坐标系，赛道无关，换图不用重算逻辑。
 
+import { FINISH_OBS_DIM } from "./finish-context";
+
 /** 喂给网络的对手头数。3 台足以描述「被超车、并排、前车」三种局面。 */
 export const RIVALS = 3;
 /** 每台对头的特征数。 */
 export const RIVAL_FEATURES = 6;
 /** 对手块总维度：单车 82 维之上再加 18 维。 */
 export const RIVAL_DIM = RIVALS * RIVAL_FEATURES;
+/** 对手块在观测里的起点：紧跟在单车 82 维之后。改这里等于改契约，旧存档全部作废。 */
+export const RIVAL_OBS_START = FINISH_OBS_DIM;
+/** 看得见对手时的观测总维度：82 单车 + 18 对手。 */
+export const PACK_OBS_DIM = FINISH_OBS_DIM + RIVAL_DIM;
 
 /** 一辆车的对手视角快照。字段都是比赛引擎里现成拿得到的量。 */
 export interface RivalVehicle {
@@ -91,3 +97,65 @@ export function writeRivalObservation(self: RivalVehicle, peers: readonly RivalV
 export function emptyRivalObservation(): number[] {
   return Array.from({ length: RIVAL_DIM }, () => 0);
 }
+
+/**
+ * 一辆能当对手的车。故意只声明结构，不 import 引擎类型：这个文件要同时给无头训练器、
+ * 命令行比赛和浏览器页面用，谁都能满足它，谁也拖不动谁。
+ */
+export interface RivalKart {
+  readonly v: {
+    body: {
+      position: { x: number; y: number; z: number };
+      forward: { x: number; y: number; z: number };
+      right: { x: number; y: number; z: number };
+      linearVelocity: { x: number; y: number; z: number };
+    };
+  };
+  readonly world: { getRouteState(vehicle: unknown): { distance: number } };
+  readonly done: unknown;
+}
+
+/**
+ * 把一辆引擎车包成对手视图。里程直接用 `route.distance`：实测它是跟圈累加的
+ * （village_R01 两圈完赛时约 6910 m = 2 × 3455 m），所以跨圈名次能直接比。
+ * 车在复位/掉线时会被 KartEnv 换掉，所以这个包必须每拍重新构造，不能缓存字段值。
+ */
+export function rivalOfKart(kart: RivalKart, boosting = false): RivalVehicle {
+  const body = kart.v.body;
+  const distance = kart.world.getRouteState(kart.v).distance;
+  return { position: body.position, forward: body.forward, right: body.right,
+    velocity: body.linearVelocity, routeDistance: Number.isFinite(distance) ? distance : 0,
+    active: !kart.done, boosting };
+}
+
+/** 一台车在组内看到的视角：自己 + 同组其它车。训练侧与比赛侧都只从这儿取。 */
+export interface RivalView {
+  self(): RivalVehicle;
+  peers(): RivalVehicle[];
+}
+
+/**
+ * 给一整组车生成对手视图（下标就是组内席位，保持与 RaceProbe.envs 同序）。
+ *
+ * `boosting` 由调用方提供：比赛侧是 `PackSlipstreams.states[slot].windowActive`，
+ * 训练侧的组内尾流用的是同一个类，所以两边拿到的值意思一致。
+ */
+export function packViews(karts: readonly RivalKart[],
+  boosting: (slot: number) => boolean = () => false): RivalView[] {
+  return karts.map((_, slot) => ({
+    self: () => rivalOfKart(karts[slot]!, boosting(slot)),
+    peers: () => {
+      const peers: RivalVehicle[] = [];
+      for (let other = 0; other < karts.length; other++)
+        if (other !== slot) peers.push(rivalOfKart(karts[other]!, boosting(other)));
+      return peers;
+    },
+  }));
+}
+
+/** 场上没有对手时共用的空视图：peers 为空，所以写出的块永远是全零。 */
+export const NO_RIVALS: RivalView = {
+  self: () => ({ position: { x: 0, y: 0, z: 0 }, forward: { x: 0, y: 0, z: 1 }, right: { x: 1, y: 0, z: 0 },
+    velocity: { x: 0, y: 0, z: 0 }, routeDistance: 0, active: false, boosting: false }),
+  peers: () => [],
+};
