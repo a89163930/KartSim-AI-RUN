@@ -116,6 +116,29 @@ resolvePackCollisions`，**组间完全独立**（否则 64 台车一锅粥，�
 `RlEnv.observe()` 末尾追加对手块已做：两侧都通过 `attachRivals(packViews(...)[i])` 注入，
 绝对不在 `kartrl.ts` 里重写一遍取数。
 
+### 打包链路约束（2026-12-08 实测，别重新试一遍）
+
+`env-server.mjs` 是用 `esbuild-bench.mjs` 打包的（`train.py prepare` 里调的就是它），
+而它**打包不了 `race-probe-core.ts`**：
+
+```
+$ node esbuild-bench.mjs tmp-pack-import.ts tmp-pack-import.mjs   # 里面只 import 了组内耦合那三个函数
+✘ [ERROR] Could not resolve "upstream:kart-pair"
+  race-probe-core.ts:4:62
+```
+
+原因：`pairResponse`/`toClient`/`toWeb`/`clientRotation` 在 `src/generated/world.js` 里是私有的
+（压缩过的 `Pi0/RL/Nd/dE`），只有 `build-race-probe.mjs` 会用 Babel 把它们的词法依赖闭包拆出来，
+当成 `upstream:kart-pair` 虚模块注进打包。所以组内碰撞进不了 env-server，除非先做到下面三件之一：
+
+1. **采用**：把这段提敢抽成 `bench/esbuild-kart-pair.mjs`，`esbuild-bench.mjs` 与 `build-race-probe.mjs`
+   共用。插件只对 `upstream:` 这个 scheme 生效，对其他 bench 构建完全惰性，Python 侧一行不用改。
+   注意 `setup_env.py` 的 `PLACED` 会把 `bench/esbuild-bench.mjs` 放到 client 下，新抽的文件要跟着放进去。
+2. 单独出一个 `pack-server.mjs`（用 build-race-probe.mjs 打包），Python 用 `KART_ENV_SERVER` 指过去——
+   代价是要重做一份 KRL1 协议循环，两份协议会飘。
+3. 在 env-server 里动态 import 已打包的 `pack-core.mjs`——路径与 `PACKED` 布局打架。
+
+
 奖励仍保留母体的「前进米数 − 碰墙」骨架，只在 pack 模式下追加名次相对项：
 超越/被超与车距变化计入回报。具体系数开训前用短冒烟标定，
 并打印「对手相关奖励占总回报比例」——比例异常即怀疑刷奖励，先停。
