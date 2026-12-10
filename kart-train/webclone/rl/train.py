@@ -1350,7 +1350,9 @@ def main():
                     if split:
                         actor.load_state_dict(policy.state_dict())
                     # Discard Adam's momentum from the degraded policy and reduce the update size.
-                    reduced_lr = min(group["lr"] for group in optim.param_groups) * 0.5
+                    # The halving needs a floor: repeated rollbacks in a 24 h run once drove
+                    # the rate to 1e-33 and silently froze training (mine_R01-s2-k1564).
+                    reduced_lr = max(min(group["lr"] for group in optim.param_groups) * 0.5, args.lr * 0.125)
                     optim = torch.optim.Adam(policy.parameters(), lr=reduced_lr, eps=1e-5)
                     state["ret_var"] = best_ckpt["state"].get("ret_var", state["ret_var"])
                     state["ret_count"] = best_ckpt["state"].get("ret_count", state["ret_count"])
